@@ -1,0 +1,272 @@
+import React, { useState, useEffect, useMemo } from "react";
+
+// Constants
+const DEFAULT_METRICS = ["CSAT", "AHT", "QA", "FCR", "Sales"];
+const CHANNELS = ["Phone", "Chat", "Email"];
+const TIMEFRAMES = ["Daily", "Weekly", "Monthly"];
+const FONT_OPTIONS = ["Helvetica","Arial","Roboto","Futura","Open Sans","Times New Roman","Calibri","Garamond","Georgia","Bodoni"];
+
+export default function App() {
+  // Theme
+  const [theme, setTheme] = useState<"light" | "dark">("light");
+  const isDark = theme === "dark";
+
+  // Page
+  const pageOptions = ["overall","performance","leaderboard","adminSettings"] as const;
+  const [page, setPage] = useState<(typeof pageOptions)[number]>("overall");
+
+  // Date selection
+  const todayStr = new Date().toISOString().split("T")[0];
+  const [selectedDate, setSelectedDate] = useState(todayStr);
+
+  // Timeframe & channel
+  const [timeframe, setTimeframe] = useState<"Daily"|"Weekly"|"Monthly">("Daily");
+  const [channelView, setChannelView] = useState<"All"|"Phone"|"Chat"|"Email">("All");
+
+  // Font
+  const [font, setFont] = useState(FONT_OPTIONS[0]);
+
+  // Metrics visibility
+  const [metrics, setMetrics] = useState<string[]>(DEFAULT_METRICS);
+  const [metricVisibility, setMetricVisibility] = useState<Record<string,boolean>>(Object.fromEntries(DEFAULT_METRICS.map(m=>[m,true])));
+
+  // Agents
+  const [agents, setAgents] = useState<any[]>([
+    {
+      id: "ag1",
+      name: "Agent 1",
+      scores: {[todayStr]: {CSAT:{Phone:90,Chat:85,Email:88},AHT:{Phone:350,Chat:360,Email:370},QA:{Phone:88,Chat:85,Email:84},FCR:{Phone:75,Chat:74,Email:73},Sales:{Phone:5,Chat:15,Email:50}}}
+    },
+    {
+      id: "ag2",
+      name: "Agent 2",
+      scores: {[todayStr]: {CSAT:{Phone:85,Chat:80,Email:82},AHT:{Phone:400,Chat:395,Email:390},QA:{Phone:82,Chat:80,Email:78},FCR:{Phone:70,Chat:68,Email:67},Sales:{Phone:3,Chat:10,Email:30}}}
+    }
+  ]);
+
+  // Targets
+  const [targets, setTargets] = useState<Record<string,Record<string,number>>>(Object.fromEntries(
+    DEFAULT_METRICS.map(m=>[m,{Phone:m==="AHT"?360:90,Chat:m==="AHT"?380:88,Email:m==="AHT"?400:85}])
+  ));
+
+  // Admin
+  const [newAgentName, setNewAgentName] = useState("");
+  const [selectedAgentId, setSelectedAgentId] = useState<string|null>(null);
+
+  // Styles
+  const pageBg = isDark?"#071028":"#f7fafc";
+  const textColor = isDark?"#fff":"#0f172a";
+  const cardBg = isDark?"#0b2233":"#fff";
+  const innerBg = isDark?"#0f3a52":"#f1f5f9";
+  const borderColor = isDark?"#234455":"#e6e6e6";
+
+  const styles: Record<string, React.CSSProperties> = {
+    container: {minHeight:"100vh",padding:12,background:pageBg,color:textColor,fontFamily:font},
+    card: {background:cardBg,border:`1px solid ${borderColor}`,borderRadius:10,padding:12,marginBottom:12},
+    tableWrap: {overflowX:"auto",borderRadius:8},
+    table: {borderCollapse:"collapse",width:"100%",minWidth:400},
+    th: {padding:"8px 12px",borderBottom:`1px solid ${borderColor}`,cursor:"pointer",textAlign:"center"},
+    td: {padding:"6px 10px",borderBottom:`1px solid ${borderColor}`,textAlign:"center"},
+    stickyHeader: {position:"sticky",top:0,background:cardBg,zIndex:5},
+    pass: {background:isDark?"#052f25":"#ecfdf5",color:isDark?"#bbf7d0":"#065f46",borderRadius:6,padding:"4px 6px",display:"inline-block",minWidth:40},
+    fail: {background:isDark?"#3b1212":"#fff1f2",color:isDark?"#fecaca":"#991b1b",borderRadius:6,padding:"4px 6px",display:"inline-block",minWidth:40},
+    input: {padding:6,borderRadius:4,border:`1px solid ${borderColor}`,width:60,textAlign:"center"},
+    btn: {padding:"6px 10px",borderRadius:4,cursor:"pointer"},
+    headerBtn: {padding:"6px 10px",borderRadius:4,cursor:"pointer"},
+    select: {padding:4,borderRadius:4,border:`1px solid ${borderColor}`}
+  };
+
+  const displayedMetrics = metrics.filter(m=>metricVisibility[m]);
+
+  // ---------- Helpers ----------
+  const getScore = (agent: any, metric: string, channel?: string) => {
+    const scoresOnDate = agent.scores[selectedDate] || {};
+    if(channel && scoresOnDate[metric]) return scoresOnDate[metric][channel];
+    return undefined;
+  };
+  const getTarget = (metric: string, channel?: string) => {
+    if(!targets[metric]) return undefined;
+    if(channel) return targets[metric][channel];
+    return undefined;
+  };
+  const getCellClass = (metric:string,value?:number,channel?:string)=>{
+    const target = getTarget(metric,channel);
+    if(value===undefined || target===undefined) return "";
+    if(metric==="AHT") return value<=target?"cell-pass":"cell-fail";
+    return value>=target?"cell-pass":"cell-fail";
+  };
+
+  const updateScore = (agentId:string, metric:string, channel:string, value:number)=>{
+    setAgents(prev=>prev.map(a=>{
+      if(a.id!==agentId) return a;
+      const old = a.scores[selectedDate]||{};
+      const updatedMetric = {...old[metric],[channel]:value};
+      return {...a,scores:{...a.scores,[selectedDate]:{...old,[metric]:updatedMetric}}};
+    }));
+  };
+
+  const addAgent = ()=>{
+    if(!newAgentName.trim()) return alert("Agent name required");
+    const id = "ag"+Date.now();
+    const scoresObj = {[selectedDate]: Object.fromEntries(DEFAULT_METRICS.map(m=>[m,Object.fromEntries(CHANNELS.map(c=>[c,0]))]))};
+    setAgents(prev=>[...prev,{id,name:newAgentName.trim(),scores:scoresObj}]);
+    setNewAgentName("");
+  };
+
+  const removeAgent = (id:string)=>{
+    setAgents(prev=>prev.filter(a=>a.id!==id));
+    if(selectedAgentId===id) setSelectedAgentId(null);
+  };
+
+  const TableView = ()=>{
+    return <div style={styles.tableWrap}>
+      <table style={styles.table}>
+        <thead style={styles.stickyHeader}>
+          <tr>
+            <th style={{...styles.th,textAlign:"left"}}>Agent</th>
+            {displayedMetrics.map(metric=><th key={metric} style={styles.th}>{metric}</th>)}
+          </tr>
+        </thead>
+        <tbody>
+          {agents.map(agent=>{
+            return <tr key={agent.id}>
+              <td style={{...styles.td,textAlign:"left",fontWeight:600}}>{agent.name}</td>
+              {displayedMetrics.map(metric=>{
+                const channels = channelView==="All"?CHANNELS:[channelView];
+                const vals = channels.map(ch=>getScore(agent,metric,ch)).filter(v=>typeof v==="number");
+                const avg = vals.length?Math.round(vals.reduce((s,x)=>s+x,0)/vals.length):"-";
+                const cls = vals.length?getCellClass(metric,avg):"";
+                return <td key={metric} style={styles.td}>
+                  {avg===undefined?"-":<span style={cls==="cell-pass"?styles.pass:cls==="cell-fail"?styles.fail:{}}>{avg}</span>}
+                </td>;
+              })}
+            </tr>;
+          })}
+        </tbody>
+      </table>
+    </div>
+  };
+
+  const LeaderboardView = ()=>{
+    return <div>
+      {displayedMetrics.map(metric=>{
+        return <div key={metric} style={{marginBottom:12}}>
+          <div style={{fontWeight:600,marginBottom:4}}>{metric}</div>
+          {agents.map(agent=>{
+            const channels = channelView==="All"?CHANNELS:[channelView];
+            const vals = channels.map(ch=>getScore(agent,metric,ch)).filter(v=>typeof v==="number");
+            const avg = vals.length?Math.round(vals.reduce((s,x)=>s+x,0)/vals.length):"-";
+            const cls = vals.length?getCellClass(metric,avg):"";
+            return <div key={agent.id} style={{display:"flex",justifyContent:"space-between",marginBottom:2}}>
+              <span>{agent.name}</span>
+              <span style={cls==="cell-pass"?styles.pass:cls==="cell-fail"?styles.fail:{}}>{avg}</span>
+            </div>
+          })}
+        </div>
+      })}
+    </div>
+  };
+
+  const AdminSettingsView = ()=>{
+    const agent = selectedAgentId?agents.find(a=>a.id===selectedAgentId):null;
+    return <div style={styles.card}>
+      <h3>Admin / Settings</h3>
+
+      {/* Add Agent */}
+      <div style={{display:"flex",gap:6,marginBottom:6}}>
+        <input
+          type="text"
+          style={{flex:1,padding:6,borderRadius:4,border:`1px solid ${borderColor}`}}
+          placeholder="Agent Name"
+          value={newAgentName||""}
+          onChange={e=>setNewAgentName(e.target.value)}
+        />
+        <button style={styles.btn} onClick={addAgent}>Add</button>
+      </div>
+
+      {/* Agent list */}
+      {agents.map(a=>{
+        return <div key={a.id} style={{display:"flex",justifyContent:"space-between",padding:6,marginBottom:4,background:innerBg,borderRadius:4}}>
+          <span style={{cursor:"pointer",fontWeight:selectedAgentId===a.id?700:500}} onClick={()=>setSelectedAgentId(a.id)}>{a.name}</span>
+          <button style={{...styles.btn,background:"#dc2626",color:"#fff"}} onClick={()=>removeAgent(a.id)}>Remove</button>
+        </div>
+      })}
+
+      {/* Edit Scores */}
+      {agent && <div style={{marginTop:12}}>
+        <h4>Edit Scores: {agent.name}</h4>
+        {displayedMetrics.map(metric=>{
+          return <div key={metric} style={{marginBottom:6}}>
+            <div style={{fontWeight:600,marginBottom:4}}>{metric}</div>
+            {CHANNELS.map(ch=>{
+              return <div key={ch} style={{display:"flex",alignItems:"center",gap:4,marginBottom:2}}>
+                <strong>{ch}</strong>
+                <input
+                  type="number"
+                  style={styles.input}
+                  value={getScore(agent,metric,ch)||0}
+                  onChange={e=>{
+                    const val = e.target.value===""?0:Number(e.target.value);
+                    updateScore(agent.id,metric,ch,val);
+                  }}
+                />
+              </div>
+            })}
+          </div>
+        })}
+      </div>}
+
+      {/* Metric Visibility */}
+      <div style={{marginTop:12}}>
+        <h4>Metric Visibility</h4>
+        {metrics.map(m=><label key={m} style={{marginRight:8}}>
+          <input type="checkbox" checked={!!metricVisibility[m]} onChange={()=>setMetricVisibility(prev=>({...prev,[m]:!prev[m]}))}/> {m}
+        </label>)}
+      </div>
+
+      {/* Targets */}
+      <div style={{marginTop:12}}>
+        <h4>Targets per Channel</h4>
+        {DEFAULT_METRICS.map(metric=>{
+          return <div key={metric} style={{marginBottom:6}}>
+            <strong>{metric}</strong>
+            {CHANNELS.map(ch=>{
+              return <input key={ch} type="number" style={{...styles.input,width:60,marginLeft:4}} value={targets[metric]?.[ch]??0} onChange={e=>{
+                const val = e.target.value===""?0:Number(e.target.value);
+                setTargets(prev=>({...prev,[metric]:{...(prev[metric]??{}),[ch]:val}}));
+              }} placeholder={ch}/>
+            })}
+          </div>
+        })}
+      </div>
+
+    </div>
+  };
+
+  return <div style={styles.container}>
+    <header style={{display:"flex",flexWrap:"wrap",gap:8,alignItems:"center",marginBottom:12}}>
+      <div style={{display:"flex",gap:6,flexWrap:"wrap"}}>
+        {pageOptions.map(p=><button key={p} style={styles.headerBtn} onClick={()=>setPage(p)}>{p}</button>)}
+      </div>
+      <div style={{marginLeft:"auto",display:"flex",gap:8,alignItems:"center",flexWrap:"wrap"}}>
+        <label>Date:</label>
+        <input type="date" style={styles.select} value={selectedDate} onChange={e=>setSelectedDate(e.target.value)}/>
+        <label>Channel:</label>
+        <select style={styles.select} value={channelView} onChange={e=>setChannelView(e.target.value as any)}>
+          <option value="All">All</option>
+          {CHANNELS.map(c=><option key={c} value={c}>{c}</option>)}
+        </select>
+        <label>Font:</label>
+        <select style={styles.select} value={font} onChange={e=>setFont(e.target.value)}>
+          {FONT_OPTIONS.map(f=><option key={f} value={f}>{f}</option>)}
+        </select>
+        <button style={styles.headerBtn} onClick={()=>setTheme(t=>t==="dark"?"light":"dark")}>{isDark?"Light":"Dark"}</button>
+      </div>
+    </header>
+
+    {page==="overall" && <TableView />}
+    {page==="performance" && <TableView />}
+    {page==="leaderboard" && <LeaderboardView />}
+    {page==="adminSettings" && <AdminSettingsView />}
+  </div>
+}
